@@ -1,0 +1,32 @@
+{
+  "source_file": "roboharness-blog-preview.html",
+  "source_sha256": "849e8dd4493a3d466d42e954ba97f014b7d82c41efd24fed7b5cc825c6d9a4bf",
+  "site": "https://odessey159.github.io/roboharness-blog/",
+  "content_preserved": true,
+  "changes": [
+    "Externalized embedded media without re-encoding",
+    "Published page title and canonical URL"
+  ],
+  "files": {
+    "index.html": {
+      "bytes": 69871,
+      "sha256": "582453d7be906a25a8b3eb0daaeda0a65d78e5c5aa88b3dcbe604e881671fbcc"
+    },
+    "assets/0c8afbd6f61cffdbdb47.jpg": {
+      "bytes": 195370,
+      "sha256": "0c8afbd6f61cffdbdb476e622b6b66556f6e30844f469fe40eb60c3862c12a92"
+    },
+    "assets/252d33c9449f2f6e8a8f.mp4": {
+      "bytes": 2459309,
+      "sha256": "252d33c9449f2f6e8a8fca5c5ebd3495f8d560653cf5394e8f00c0704893fce1"
+    },
+    "assets/65a5556526a747e17c07.mp4": {
+      "bytes": 18786356,
+      "sha256": "65a5556526a747e17c07ce89609a688135feb8a9a34ea2c8eaac777ca71ae7dd"
+    },
+    "assets/79eed81c4e22124fe4d7.jpg": {
+      "bytes": 473127,
+      "sha256": "79eed81c4e22124fe4d7189a91bb1a237b33317b75764bf5e2df75d01bfcc972"
+    }
+  }
+}

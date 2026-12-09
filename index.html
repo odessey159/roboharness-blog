@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detect, Retry, Resume — RoboHarness-Zero</title>
+<style>
+:root{
+  /* layout: a three-word title over the claim, then one episode run twice side by side (two video slots, a bar under each, one line of narration); below, a contents rail (desktop) beside a 690px reading column; the yellow harness layer is the one loud element */
+  --paper:#f5f6f3; --ink:#1b1f24; --muted:#5d646c; --rule:#d3d8d2; --slab:#e6e9e4;
+  --exec:#3d454e; --screen:#2b3138;
+  --harness:#ffcb05; --harness-ink:#2b2300;
+  --takeover:#d9482b; --ok:#1c7541; --bad:#a53c2c;
+  --font-body:"Avenir Next","Segoe UI Variable Text","Segoe UI","Helvetica Neue","PingFang SC",system-ui,sans-serif;
+  --font-display:"DIN Alternate","Bahnschrift","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow","Avenir Next","Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#15181b; --ink:#eceee9; --muted:#a3aab0; --rule:#30363b; --slab:#262b30;
+    --exec:#aeb6bd; --screen:#0c0e10;
+    --harness:#ffcb05; --harness-ink:#2b2300;
+    --takeover:#f07a57; --ok:#5cc489; --bad:#f08e7c;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#15181b; --ink:#eceee9; --muted:#a3aab0; --rule:#30363b; --slab:#262b30;
+  --exec:#aeb6bd; --screen:#0c0e10;
+  --harness:#ffcb05; --harness-ink:#2b2300;
+  --takeover:#f07a57; --ok:#5cc489; --bad:#f08e7c;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-body);font-size:17px;line-height:1.65}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.n{font-family:var(--font-display);font-variant-numeric:tabular-nums;font-weight:700}
+
+.tape{height:6px;background:repeating-linear-gradient(135deg,var(--harness) 0 14px,var(--exec) 14px 28px)}
+
+.page{max-width:1120px;margin:0 auto;padding:0 clamp(18px,5vw,48px) 96px}
+.byline{display:flex;flex-wrap:wrap;gap:4px 16px;margin:44px 0 0;font-size:14px;color:var(--muted)}
+h1,h2,h3,h4{font-family:var(--font-display);font-weight:700}
+h1{margin:12px 0 0;max-width:13em;font-size:clamp(38px,6.4vw,64px);line-height:1.06;text-wrap:balance}
+.lead{margin:28px 0 0;max-width:690px;font-size:clamp(18px,2vw,21px);line-height:1.6}
+.lead .n{font-size:1.14em}
+.lead + .lead{margin-top:14px}
+.thesis{margin:14px 0 0;max-width:24em;font-family:var(--font-display);font-weight:700;font-size:clamp(22px,2.9vw,30px);line-height:1.2;text-wrap:balance}
+.deck{margin:14px 0 0;max-width:690px;font-size:clamp(18px,2vw,21px);line-height:1.55}
+.tldr{margin-right:.5em;padding:1px 8px;background:var(--harness);color:var(--harness-ink);font-family:var(--font-display);font-weight:700;font-size:.9em}
+/* four numbered blocks (h2); the former sections sit inside them as h3, their sub-headings as h4 */
+h2{margin:0;font-size:clamp(31px,4.8vw,46px);line-height:1.08;text-wrap:balance;scroll-margin-top:24px}
+h2 .pn{display:inline-block;min-width:1.2em;color:var(--muted)}
+h3{margin:0;font-size:clamp(25px,3.4vw,34px);line-height:1.16;text-wrap:balance;scroll-margin-top:24px}
+h4{margin:40px 0 0;font-size:clamp(20px,2.4vw,24px);line-height:1.25}
+.block{margin-top:88px}
+.block>.col:first-child{padding-top:26px;border-top:1.5px solid var(--ink)}
+.block>.part{margin-top:60px}
+.block>.part:first-of-type{margin-top:30px}
+.todo{max-width:690px;margin:22px 0 0;padding:14px 16px 16px;border:1.5px dashed var(--muted);font-size:15px;line-height:1.6;color:var(--muted)}
+.todo .t{margin:0;font-family:var(--font-display);font-weight:700;font-size:16px;color:var(--ink)}
+.todo ul{margin:8px 0 0;padding-left:1.2em}
+.todo li{margin-top:4px}
+/* part 1: four architectures as box-and-arrow diagrams. One key for all four: white box decides, grey box moves, dashed tag is know-how, yellow is the check */
+.archfig{max-width:690px}
+.akey{display:grid;grid-template-columns:minmax(0,1fr);gap:8px 22px;margin:0;padding:14px 16px;list-style:none;background:var(--slab);font-size:14px;line-height:1.45}
+.akey li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start}
+.akey i{display:block;width:22px;height:14px;margin-top:3px}
+.akey b{font-family:var(--font-display)}
+.akey .k-dec{background:var(--paper);border:1.5px solid var(--ink)}
+.akey .k-mov{background:var(--slab);border:1.5px solid var(--ink);box-shadow:inset 0 0 0 20px rgba(0,0,0,.06)}
+.akey .k-kh{border:1.5px dashed var(--muted)}
+.akey .k-chk{background:var(--harness)}
+.archs{display:grid;grid-template-columns:minmax(0,1fr);gap:30px;margin-top:26px}
+.arch{min-width:0}
+.arch>.t{margin:0 0 8px;font-family:var(--font-display);font-weight:700;font-size:20px;line-height:1.25}
+.arch>.r{margin:8px 0 0;font-size:14.5px;line-height:1.45}
+.ad{display:block;width:100%;height:auto}
+.ad text{font-family:var(--font-body);font-size:13.5px;fill:var(--ink)}
+.ad .nm{font-family:var(--font-display);font-weight:700;font-size:16.5px}
+.ad .lb{font-size:12.5px;fill:var(--muted)}
+.ad .bx{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+.ad .mv{fill:var(--slab);stroke:var(--ink);stroke-width:1.5}
+.ad .ck{fill:var(--harness);stroke:var(--ink);stroke-width:1.5}
+.ad .ckf{fill:var(--harness)}
+.ad .ckt{fill:var(--harness-ink)}
+.ad .pl{font-size:12px}
+.ad .ln{stroke:var(--ink);stroke-width:1.5;fill:none}
+.ad .ah{fill:var(--ink)}
+.ad .kh{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 3}
+.ad .kht{font-size:12.5px;fill:var(--muted)}
+.col a,figcaption a,.memrow a{color:inherit;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}
+.col{max-width:690px}
+.col p{margin:16px 0 0}
+figure{margin:28px 0 0}
+figcaption{margin-top:12px;max-width:690px;font-size:14px;line-height:1.6;color:var(--muted)}
+.small{font-size:14px;line-height:1.6;color:var(--muted)}
+.tap{min-height:44px;padding:6px 16px;border:1.5px solid var(--ink);border-radius:2px;background:transparent;font-size:15px;line-height:1.3;cursor:pointer}
+
+.bar{position:relative;display:flex;height:16px;background:var(--slab)}
+.bar i{display:block;height:100%;background:var(--exec);transition:width .35s cubic-bezier(.2,.7,.2,1)}
+.bar i.gain{background:var(--harness)}
+
+.duel{max-width:880px;margin-top:36px}
+.runs{display:grid;grid-template-columns:1fr 1fr;gap:clamp(8px,2vw,20px)}
+.run{min-width:0}
+.screen{position:relative;aspect-ratio:16/10;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;background:var(--screen);border:1px solid var(--rule);color:#f1f3ee;font-size:13px;line-height:1.4}
+.screen b{font-size:14px;font-weight:600}
+.screen video{display:block;flex:1 1 0;width:100%;height:0;min-height:0;object-fit:contain}
+.screen::after{content:"";position:absolute;inset:0;border:4px solid transparent;pointer-events:none}
+.screen[data-who="reword"]::after{border-color:var(--harness)}
+.screen[data-who="take"]::after{border-color:var(--takeover)}
+.track{position:relative;display:flex;height:14px;margin-top:8px;background:var(--slab)}
+.track i{display:block;height:100%}
+.seg-exec{background:var(--exec)}
+.seg-reword{background:var(--harness)}
+.seg-take{background:var(--takeover)}
+.ph{position:absolute;top:-5px;bottom:-5px;left:0;width:2px;margin-left:-1px;background:var(--ink)}
+.verdict{margin:8px 0 0;min-height:1.6em;font-size:14px;font-weight:600;color:var(--muted)}
+.verdict[data-state="ok"]{color:var(--ok)}
+.verdict[data-state="bad"]{color:var(--bad)}
+.say{margin:14px 0 0;min-height:calc(4.8em + 24px);padding:12px 14px;border-left:4px solid var(--harness);background:var(--slab);font-size:16px;line-height:1.6}
+.transport{display:flex;align-items:center;gap:12px;margin-top:12px}
+.transport .tap{flex:none;min-width:5em}
+.transport input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:14px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px}
+
+.body{display:grid;grid-template-columns:minmax(0,1fr)}
+.toc{display:none}
+
+.calc{display:grid;gap:16px;max-width:690px}
+.calc .state{margin:0;font-size:17px}
+.calc .state .n{font-size:24px}
+.calc .bar::after{content:"";position:absolute;top:-4px;bottom:-4px;left:95%;width:2px;margin-left:-1px;background:var(--ink)}
+.picks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.picks button,.chips button{min-height:44px;padding:6px 8px;border:1.5px solid var(--ink);border-radius:2px;background:var(--paper);font-size:15px;line-height:1.3;cursor:pointer}
+.picks button[aria-pressed="true"],.chips button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.out{display:grid;gap:14px;padding-top:18px;border-top:1px solid var(--rule)}
+.out .row{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}
+.out .lab{font-size:15px;line-height:1.45}
+.out .val .n{font-size:24px}
+.out .bar{grid-column:1/-1}
+.after-fig{margin-top:12px}
+
+.rows{display:grid;gap:14px;max-width:690px}
+.rows .row{display:grid;grid-template-columns:minmax(0,12.5em) minmax(0,1fr) 4.9em;gap:10px;align-items:center}
+.rows .lab{font-size:15px;line-height:1.35}
+.rows .val{font-size:20px;text-align:right;white-space:nowrap}
+.rows.mark .bar::after{content:"";position:absolute;top:-4px;bottom:-4px;left:57.5%;width:2px;margin-left:-1px;background:var(--ink)}
+.rows.nine .bar::after{content:"";position:absolute;top:-4px;bottom:-4px;left:90%;width:2px;margin-left:-1px;background:var(--ink)}
+.bar i.goal{background:transparent;border:2px dashed var(--ink)}
+.rows.cup .bar::after{content:"";position:absolute;top:-4px;bottom:-4px;left:91.7%;width:2px;margin-left:-1px;background:var(--ink)}
+.aside{max-width:690px;margin:36px 0 0;padding:4px 0 4px 18px;border-left:3px solid var(--rule)}
+.aside .t{margin:0;font-family:var(--font-display);font-weight:700;font-size:20px;line-height:1.25}
+.aside p{margin:10px 0 0}
+.aside .ask{margin:18px 0 12px}
+.aside .small{margin-top:12px}
+
+.stack{max-width:690px}
+.slab{display:grid;grid-template-columns:5.5em 1fr auto;gap:4px 12px;align-items:baseline;padding:14px 16px;border:1.5px solid var(--ink)}
+.slab + .slab{border-top:0}
+.slab .who{font-weight:700}
+.slab .what{font-size:15px;color:var(--muted)}
+.slab .state{font-size:14px}
+.slab.harness{background:var(--harness);color:var(--harness-ink)}
+.slab.harness .what{color:inherit}
+.slab.exec{background:var(--slab)}
+.chips{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.stack .rows{margin-top:22px}
+.delta{margin:0;font-size:15px;color:var(--muted)}
+.delta .n{margin-right:4px;font-size:22px;color:var(--ink)}
+.facts{display:grid;gap:10px;max-width:690px;margin:26px 0 0;padding:0;list-style:none}
+.facts li{padding-left:14px;border-left:2px solid var(--rule)}
+.routes{display:grid;gap:10px;margin:16px 0 0;padding:0;list-style:none}
+.routes li{padding-left:14px;border-left:2px solid var(--rule)}
+.routes b{font-family:var(--font-display)}
+
+.ask{margin:0 0 12px;font-size:17px}
+.picks.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.picks.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.mem,.rk,.tries{max-width:690px}
+.tries .picks + .ask{margin-top:22px}
+.memrows{display:grid;margin-top:16px;border-top:1.5px solid var(--ink)}
+.memrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 20px;padding:12px 0 12px 12px;border-bottom:1px solid var(--rule);border-left:6px solid transparent}
+.memrow.ours{border-left-color:var(--harness)}
+.memrow b{display:block;font-size:16px;line-height:1.35}
+.memrow span{display:block;margin-top:2px;font-size:14px;line-height:1.5;color:var(--muted)}
+.fate b[data-s="bad"]{color:var(--bad)}
+.fate b[data-s="ok"]{color:var(--ok)}
+.mem[data-swap="exec"] .f-brain,.mem[data-swap="brain"] .f-exec{display:none}
+.doors{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:clamp(5px,1.6vw,10px);margin-top:14px;padding:16px clamp(10px,3vw,18px);background:var(--slab)}
+.door{position:relative;display:block;aspect-ratio:3/5;border:1.5px solid var(--ink);background:var(--paper)}
+.door::before{content:"";position:absolute;right:16%;top:50%;width:3px;height:22%;margin-top:-11%;background:var(--ink)}
+.door.open{background:var(--screen)}
+.door.open::before{left:0;right:auto;top:0;width:22%;height:100%;margin:0;background:var(--exec)}
+.door.do-close{background:var(--harness)}
+.door.do-close::before{background:var(--harness-ink)}
+.rk-say{margin:12px 0 0;min-height:3.1em;font-size:16px;line-height:1.55}
+.mark-close{background:var(--harness)}
+.mark-leave{background:var(--screen);outline:1px solid var(--muted)}
+.legend[hidden]{display:none}
+
+.limits{max-width:690px;margin:16px 0 0;padding-left:1.2em}
+.limits li{margin-top:6px}
+.end{max-width:690px;margin-top:72px;padding-top:20px;border-top:1.5px solid var(--ink);font-size:15px;color:var(--muted)}
+.end p{margin:0 0 6px}
+
+@media (max-width:560px){
+  .out .row{grid-template-columns:1fr}
+  .rows .row{grid-template-columns:minmax(0,1fr) 4.9em}
+  .rows .lab{grid-column:1/-1}
+  .picks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .memrow{grid-template-columns:1fr}
+  .byline{margin-top:28px}
+  .duel{margin-top:28px}
+}
+@media (min-width:560px){
+  .say{min-height:calc(3.2em + 24px)}
+}
+@media (min-width:600px){
+  .akey{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+@media (min-width:700px){
+  .archs{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:34px 24px}
+}
+@media (min-width:860px){
+  body{font-size:18px}
+}
+@media (min-width:1000px){
+  .say{min-height:calc(1.6em + 24px)}
+}
+@media (min-width:1080px){
+  .body{grid-template-columns:190px minmax(0,1fr);gap:56px}
+  .toc{display:block;position:sticky;top:28px;align-self:start;margin-top:116px;padding-right:16px;border-right:1px solid var(--rule);font-size:14px;line-height:1.45}
+  .toc p{margin:0 0 10px;font-family:var(--font-display);font-size:20px;font-weight:700;color:var(--muted)}
+  .toc a{display:block;padding:5px 0;color:var(--ink);text-decoration:none}
+  .toc a.sub{padding:2px 0 2px 16px;font-size:13px;color:var(--muted)}
+  .toc a:hover{text-decoration:underline}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .bar i{transition:none}
+}
+</style>
+<link rel="canonical" href="https://odessey159.github.io/roboharness-blog/">
+</head>
+<body>
+<div class="tape" aria-hidden="true"></div>
+
+<main class="page">
+  <header>
+    <p class="byline"><span>RoboHarness-Zero</span><span>December 2026</span></p>
+    <h1>Detect, Retry, Resume</h1>
+    <p class="thesis">One slip should cost a retry, not the task.</p>
+    <p class="deck">The harness&rsquo;s job is to retry the few steps that decide it, then let the task resume. The developer&rsquo;s job is to make each retry faster and more likely to work.</p>
+  </header>
+
+  <figure class="duel" id="duel" aria-label="U13-02 freezer task. Xiaomi alone on the left and a harness correction demonstration on the right.">
+    <div class="runs">
+      <div class="run">
+        <div class="screen"><b>Executor alone</b><video id="video-a" muted playsinline preload="metadata" aria-label="Xiaomi alone in the recorded U13-02 episode" poster="assets/0c8afbd6f61cffdbdb47.jpg" src="assets/252d33c9449f2f6e8a8f.mp4"></video></div>
+        <div class="track" aria-hidden="true"><i class="seg-exec" style="width:37.34%"></i><span class="ph" id="ph-a"></span></div>
+        <p class="verdict" id="vd-a">Running</p>
+      </div>
+      <div class="run">
+        <div class="screen" id="scr-h"><b>With the harness</b><video id="video-h" muted playsinline preload="metadata" aria-label="Harness demonstration: identify the vegetable tray, redirect the gripper and lift the shrimp tray" poster="assets/79eed81c4e22124fe4d7.jpg" src="assets/65a5556526a747e17c07.mp4"></video></div>
+        <div class="track" aria-hidden="true"><i class="seg-exec" style="width:8.83%"></i><i class="seg-reword" style="width:42.40%"></i><i class="seg-exec" style="width:0%"></i><i class="seg-take" style="width:2.47%"></i><i class="seg-exec" style="width:46.30%"></i><span class="ph" id="ph-h"></span></div>
+        <p class="verdict" id="vd-h">Running</p>
+      </div>
+    </div>
+    <p class="say" id="say">Move the shrimp tray to the freezer first. The tray with the pepper and lemon comes second.</p>
+    <div class="transport">
+      <button type="button" class="tap" id="play">Pause</button>
+      <input type="range" id="scrub" min="0" max="100" step="any" value="0" aria-label="Move through the episode">
+    </div>
+    <ul class="legend">
+      <li><i class="seg-exec"></i>Executor in control</li>
+      <li><i class="seg-reword"></i>Brain identifies the wrong target</li>
+      <li><i class="seg-take"></i>Brain in direct control</li>
+    </ul>
+    <figcaption>Freezer task U13-02. On the left, Xiaomi lifts the shrimp and leaves its tray behind. On the right, the project-site demo replays the recorded actions with the shrimp repositioned in its tray. A pause shows how the harness spots the wrong tray. The clip ends when the robot lifts the shrimp tray. The left clip cuts ahead to the final state at step 2,400.</figcaption>
+  </figure>
+
+  <p class="lead"><span class="tldr">TL;DR</span>On the same 200 simulated kitchen scenes, a frozen robot policy (the executor) finishes <span class="n">57.5%</span> alone and <span class="n">70.5%</span> with a vision-language model (the brain) watching it and stepping in only when a stage stalls. No model was trained, and no task was prepared in advance. The same rules lift each of the five executors we tried by 8 to 13 points. The harness, the layer between the two, sees nearly every failure but repairs only about a third. Its limit is the hand, not the eye.</p>
+  <p class="lead">We read the field the same way. A general model with a written skill for each task wins today, and we think that is a bridge: what will set systems apart is a trained hand under the model. A check is needed whatever that hand is, and the longer the task, the more it is worth. Next come a faster brain, and one fixed setting where the whole system earns its keep.</p>
+
+  <div class="body">
+    <nav class="toc" aria-label="Contents">
+      <p>Contents</p>
+      <a href="#framework">1. An ideal harness</a>
+      <a href="#today">2. Above the executor</a>
+      <a class="sub" href="#long">Small failures multiply</a>
+      <a class="sub" href="#worth">What a watching layer is worth</a>
+      <a href="#below">3. Below the brain</a>
+      <a class="sub" href="#breaks">Where it stops working</a>
+      <a class="sub" href="#hands">Skills are a bridge</a>
+      <a class="sub" href="#route">The brain and its hands</a>
+      <a class="sub" href="#system0">Where System 0 fits</a>
+      <a href="#next">4. What comes next</a>
+      <a class="sub" href="#between">The layer between</a>
+      <a class="sub" href="#training">A faster brain</a>
+      <a class="sub" href="#limits">One place where it works</a>
+    </nav>
+    <div class="main">
+
+  <section class="block">
+    <div class="col">
+      <h2 id="framework"><span class="pn">1</span>What an ideal harness should be</h2>
+      <p>There are many ways to get a robot to do what it is told. Most systems built today take one of five routes.</p>
+      <ul class="routes">
+        <li><b>Points and a solver.</b> A vision-language model, fine-tuned for the job, names the points or poses to reach, and inverse kinematics computes the path.</li>
+        <li><b>One trained policy.</b> A vision-language-action (VLA) model or a world-action model goes straight from camera images and an instruction to motion.</li>
+        <li><b>Code and tools.</b> <a href="https://github.com/HexaFuture/HexaShell">HexaShell</a> works in the tradition of <a href="https://arxiv.org/abs/2209.07753">Code as Policies</a>: a general model writes the program that moves the robot, guided by a written skill for each task, and there is no robot policy at all.</li>
+        <li><b>A frozen policy plus skills.</b> <a href="https://arxiv.org/abs/2607.08448">Harness VLA</a> keeps a frozen policy for the moments of contact, gives the rest to a coding agent, and stores a memory for each task.</li>
+        <li><b>A trained stack.</b> Sharpa&rsquo;s <a href="https://www.sharpa.com/blogs/news/sharpa-announces-craftnet-a-hierarchical-vtla-model-for-fine-manipulation">CraftNet</a> announcement describes a vision-language model on top of two trained layers.</li>
+      </ul>
+      <p>The diagrams draw the last three, and ours, with the same four marks.</p>
+    </div>
+    <figure class="archfig" aria-label="Three public systems and ours, drawn with the same four marks">
+      <ul class="akey">
+        <li><i class="k-dec"></i><span><b>Decides.</b> Plans the task and hands down the next abstract command.</span></li>
+        <li><i class="k-mov"></i><span><b>Moves.</b> The executor: whatever turns a command into motor steps.</span></li>
+        <li><i class="k-chk"></i><span><b>Checks.</b> Finds out that a step went wrong, then puts the robot back where a retry can work, or steps in and re-plans.</span></li>
+        <li><i class="k-kh"></i><span><b>Know-how.</b> What was learned about a task, kept inside the executor or outside it.</span></li>
+      </ul>
+      <div class="archs">
+        <div class="arch">
+          <p class="t">HexaShell</p>
+          <svg class="ad" viewBox="0 0 340 232" role="img" aria-label="HexaShell: one general model writes code and checks each step itself; fourteen shared tools move the robot"><rect x="238" y="6" width="96" height="96" class="kh"/><text x="286.0" y="42.5" class="kht" text-anchor="middle">a page</text><text x="286.0" y="58.5" class="kht" text-anchor="middle">of text</text><text x="286.0" y="74.5" class="kht" text-anchor="middle">per task</text><rect x="6" y="6" width="232" height="96" class="bx"/><rect x="6" y="66" width="232" height="36" class="ckf"/><line x1="6" y1="66" x2="238" y2="66" class="ln"/><rect x="6" y="6" width="232" height="96" class="ln"/><text x="18" y="30" class="nm">A general model</text><text x="18" y="53">writes code, cell by cell</text><text x="18" y="89" class="ckt">checks each step itself</text><line x1="60" y1="102" x2="60" y2="162" class="ln"/><polygon points="54,161 66,161 60,170" class="ah"/><text x="72" y="140.0" class="lb">code</text><line x1="206" y1="170" x2="206" y2="110" class="ln"/><polygon points="200,111 212,111 206,102" class="ah"/><text x="218" y="140.0" class="lb">results, pictures</text><rect x="6.0" y="170" width="328.0" height="56" class="mv"/><text x="18.0" y="193" class="nm">14 shared tools</text><text x="18.0" y="213">motion, perception, state</text></svg>
+          <p class="r">One model writes each step and checks it.</p>
+        </div>
+        <div class="arch">
+          <p class="t">Harness VLA</p>
+          <svg class="ad" viewBox="0 0 340 232" role="img" aria-label="Harness VLA: an LLM coding agent calls primitives and judges each outcome itself; a frozen VLA and analytic primitives move the robot"><rect x="238" y="6" width="96" height="96" class="kh"/><text x="286.0" y="50.5" class="kht" text-anchor="middle">a memory</text><text x="286.0" y="66.5" class="kht" text-anchor="middle">per task</text><rect x="6" y="6" width="232" height="96" class="bx"/><rect x="6" y="66" width="232" height="36" class="ckf"/><line x1="6" y1="66" x2="238" y2="66" class="ln"/><rect x="6" y="6" width="232" height="96" class="ln"/><text x="18" y="30" class="nm">An LLM coding agent</text><text x="18" y="53">one primitive per turn</text><text x="18" y="89" class="ckt">judges each outcome itself</text><line x1="60" y1="102" x2="60" y2="162" class="ln"/><polygon points="54,161 66,161 60,170" class="ah"/><text x="72" y="140.0" class="lb">primitive calls</text><line x1="206" y1="170" x2="206" y2="110" class="ln"/><polygon points="200,111 212,111 206,102" class="ah"/><text x="218" y="140.0" class="lb">observation, log</text><rect x="6.0" y="170" width="164.0" height="56" class="mv"/><text x="18.0" y="193" class="nm">Frozen VLA</text><text x="18.0" y="213">for contact</text><rect x="170.0" y="170" width="164.0" height="56" class="mv"/><text x="182.0" y="193" class="nm">Primitives</text><text x="182.0" y="213">for the rest</text></svg>
+          <p class="r">The agent that calls a primitive also judges how it went.</p>
+        </div>
+        <div class="arch">
+          <p class="t">CraftNet</p>
+          <svg class="ad" viewBox="0 0 340 272" role="img" aria-label="CraftNet: System 2 decides, Systems 1 and 0 move, and each layer reports up to the one above"><rect x="6" y="6" width="328" height="52" class="bx"/><text x="18" y="28" class="nm">System 2</text><text x="18" y="48">a vision-language model, ~1 Hz</text><rect x="238" y="110" width="96" height="52" class="kh"/><text x="286.0" y="132.5" class="kht" text-anchor="middle">in the</text><text x="286.0" y="148.5" class="kht" text-anchor="middle">weights</text><rect x="6" y="110" width="232" height="52" class="mv"/><text x="18" y="132" class="nm">System 1</text><text x="18" y="152">coarse motion, ~10 Hz</text><rect x="238" y="214" width="96" height="52" class="kh"/><text x="286.0" y="236.5" class="kht" text-anchor="middle">in the</text><text x="286.0" y="252.5" class="kht" text-anchor="middle">weights</text><rect x="6" y="214" width="232" height="52" class="mv"/><text x="18" y="236" class="nm">System 0</text><text x="18" y="256">contact by touch, ~100 Hz</text><line x1="60" y1="58" x2="60" y2="102" class="ln"/><polygon points="54,101 66,101 60,110" class="ah"/><text x="72" y="88.0" class="lb">intent or language</text><line x1="206" y1="110" x2="206" y2="66" class="ln"/><polygon points="200,67 212,67 206,58" class="ah"/><rect x="216" y="73.0" width="118" height="22" class="ckf"/><text x="224" y="88.0" class="ckt pl">progress vector</text><line x1="60" y1="162" x2="60" y2="206" class="ln"/><polygon points="54,205 66,205 60,214" class="ah"/><text x="72" y="192.0" class="lb">intent or actions</text><line x1="206" y1="214" x2="206" y2="170" class="ln"/><polygon points="200,171 212,171 206,162" class="ah"/><rect x="216" y="177.0" width="118" height="22" class="ckf"/><text x="224" y="192.0" class="ckt pl">state vectors</text></svg>
+          <p class="r">Each layer reports up to the layer above it.</p>
+        </div>
+        <div class="arch">
+          <p class="t">Ours</p>
+          <svg class="ad" viewBox="0 0 340 272" role="img" aria-label="Ours: the brain decides, the executor moves, and a separate harness layer watches between them"><rect x="6" y="6" width="328" height="52" class="bx"/><text x="18" y="28" class="nm">Brain</text><text x="18" y="48">a general model, off the shelf</text><rect x="238" y="110" width="96" height="52" class="kh"/><text x="286.0" y="132.5" class="kht" text-anchor="middle">none</text><text x="286.0" y="148.5" class="kht" text-anchor="middle">per task</text><rect x="6" y="110" width="232" height="52" class="ck"/><text x="18" y="132" class="nm ckt">Harness</text><text x="18" y="152" class="ckt">detect, retry, resume</text><rect x="6" y="214" width="328" height="52" class="mv"/><text x="18" y="236" class="nm">Executor</text><text x="18" y="256">a black box: a policy, a VLM, or tools</text><line x1="60" y1="58" x2="60" y2="102" class="ln"/><polygon points="54,101 66,101 60,110" class="ah"/><text x="72" y="88.0" class="lb">verdict</text><line x1="206" y1="110" x2="206" y2="66" class="ln"/><polygon points="200,67 212,67 206,58" class="ah"/><text x="218" y="88.0" class="lb">camera images</text><line x1="60" y1="162" x2="60" y2="206" class="ln"/><polygon points="54,205 66,205 60,214" class="ah"/><text x="72" y="192.0" class="lb">instruction</text><line x1="206" y1="214" x2="206" y2="170" class="ln"/><polygon points="200,171 212,171 206,162" class="ah"/><text x="218" y="192.0" class="lb">camera images</text></svg>
+          <p class="r">The executor works alone. A separate layer watches it.</p>
+        </div>
+      </div>
+      <figcaption>Arrows on the left carry commands down. Arrows on the right carry back what happened. Drawn from each system&rsquo;s own description: the HexaShell repository, the Harness VLA paper, Sharpa&rsquo;s CraftNet announcement. The marks are ours.</figcaption>
+    </figure>
+    <div class="col after-fig">
+      <p>Set side by side, the routes have the same four jobs to do. What differs is who holds each one. The mover can be a trained policy, a solver, or the general model itself, writing code. Know-how can sit outside the models, as a page of text or a memory per task, or be trained into the weights. The check can belong to the model that gave the order: HexaShell&rsquo;s model checks the steps it wrote, and Harness VLA&rsquo;s planner labels every outcome and calls its policy &ldquo;retryable&rdquo;. Or it can come up from below: CraftNet sends a progress vector up to the layer that reasons. And the general model can be consulted at every step, as in the two agent systems, or only when something stalls.</p>
+      <p>So an ideal harness, in the wide sense of everything built around the models, contains at least these four. Not every route has all four as parts. A single trained policy folds them into one set of weights: nothing outside it can tell that a step went wrong, or do anything about it. That is why a policy alone is not enough, and why adding the missing part pays.</p>
+      <p>Ours makes the check a layer of its own. The executor does the whole task while the harness watches, with three moves: detect, retry, resume. Sitting apart, the layer works above any executor: we tried five under the same rules. And it stays out of the way: in the episodes that succeed it steps in less than once per hundred control steps.</p>
+      <p>The rest of this post is my reading of three questions. Which combination works best today, well enough to be deployed and to attract investment? What will really set one system apart, and carry embodied AI into its next generation? And how do we get from what is feasible now to that future?</p>
+      <p>The check belongs in every answer. As long as an executor succeeds less than 100% of the time, something has to notice the miss and get the task going again. That is true today, and it stays true as executors improve. And the gain from adding it is significant and stable. Significant: with nothing trained, one frozen policy goes from <span class="n">57.5%</span> to <span class="n">70.5%</span> on the same 200 scenes, 37 rescued against 11 broken (p&nbsp;&lt;&nbsp;0.001). Stable: the same rules lift each of the five executors we tried by 8 to 13 points. The next part shows where that gain comes from.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="col">
+      <h2 id="today"><span class="pn">2</span>Above the executor: a layer that watches</h2>
+    </div>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="long">Small failures multiply over a long task</h3>
+      <p>One robot now works full shifts in an ice-cream shop, and a single cup takes it 55 steps. If each step works 99% of the time, 55 in a row work 58% of the time. Make one step hard, say picking the right tool, so that it works three times in ten, and the task finishes 17% of the time.</p>
+      <p>There are two ways out, and they are two different jobs. Making each step work more often is the executor&rsquo;s job: 95% of cups would take 99.91% on every step. The harness takes the executor as it is and changes two things around it.</p>
+      <p>The first is to give a single try its best odds: the right instruction, enough information, and trouble caught midway, before the step is lost.</p>
+      <p>The second is to find the weak steps and give them more than one try. Across steps, successes multiply. Across tries, failures do: a step that works six times in ten fails three times running only 6% of the time. Three tries take it from 60% to 94%, and the hard step above from 30% to 66%.</p>
+      <p>That arithmetic needs the tries to be independent, and left alone they are not: the same executor, in the same spot, with the same words, tends to fail the same way. A retry counts when something has changed and the robot is back where the step can still work. Independence is not something the executor has. The harness arranges it, and can get better at it.</p>
+      <p>Both come down to one number: of the slips that happen, how many get fixed. At nine in ten, 55 steps at 99% finish about 95% of the time.</p>
+    </div>
+    <figure>
+      <div class="calc">
+        <p class="state">A task of <span class="n">55</span> steps. An easy step works 99% of the time, a hard one 30%.</p>
+        <p class="state">Hard steps in the task</p>
+        <div class="picks" id="hard" role="group" aria-label="How many of the steps are hard">
+          <button type="button" aria-pressed="false" data-n="0">none</button>
+          <button type="button" aria-pressed="true" data-n="1">one</button>
+          <button type="button" aria-pressed="false" data-n="2">two</button>
+          <button type="button" aria-pressed="false" data-n="3">three</button>
+        </div>
+        <p class="state">Of the slips, the watcher fixes</p>
+        <div class="picks" id="fix" role="group" aria-label="Share of slips that get fixed">
+          <button type="button" aria-pressed="false" data-q="0" data-say="Watched, but no slip is fixed.">none</button>
+          <button type="button" aria-pressed="false" data-q="0.333333" data-say="Watched. A third of the slips are fixed.">a third</button>
+          <button type="button" aria-pressed="false" data-q="0.666667" data-say="Watched. Two thirds of the slips are fixed.">two thirds</button>
+          <button type="button" aria-pressed="true" data-q="0.9" data-say="Watched. Nine slips in ten are fixed.">nine in ten</button>
+        </div>
+        <div class="out" aria-live="polite">
+          <div class="row">
+            <span class="lab">No one watching. One slip ends the task.</span>
+            <span class="val"><span class="n" id="c-alone">17%</span> finish</span>
+            <div class="bar"><i id="c-bar" style="width:17.4%"></i></div>
+          </div>
+          <div class="row">
+            <span class="lab" id="c-lab">Watched. Nine slips in ten are fixed.</span>
+            <span class="val"><span class="n" id="c-watch">88%</span> finish</span>
+            <div class="bar"><i id="c-bar2" style="width:17.4%"></i><i class="gain" id="c-gain" style="width:70.7%"></i></div>
+          </div>
+        </div>
+      </div>
+      <figcaption>Arithmetic, not a measurement: fixing a slip is assumed to break nothing else. The line marks 95%. The 30% is borrowed from our runs, as an analogy: on compositions it has not seen, our executor finishes 21 of 64 scenes alone and 34 with the harness, about a third of its failures fixed.</figcaption>
+    </figure>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="worth">A watching layer is worth 13 points today, with nothing trained</h3>
+      <p>We measured the harness&rsquo;s way in simulation. To the harness, an executor is anything that takes an instruction, moves the robot on its own, and can be interrupted. In these runs it is Xiaomi-Robotics-1, a vision-language-action (VLA) policy that we did not modify. The brain is GPT-6 Astra, a general vision-language model, used off the shelf.</p>
+      <p>The harness hands the executor the whole instruction and then stays out of the way. At intervals it asks the brain whether the current stage is still moving forward. When progress stalls, the brain first rewrites the instruction. Only if that fails does it take direct control, briefly, before handing the arm back. In the terms above: it finds the weak step as it happens, changes the words before the next try, and, when words are not enough, moves the arm to where the executor can carry on.</p>
+      <h4>The gain is significant</h4>
+      <p>On 200 RoboCasa365 kitchen scenes, each run once with the harness and once without, the success rate goes from <span class="n">57.5%</span> to <span class="n">70.5%</span>. The harness keeps 104 of the executor&rsquo;s 115 successes and rescues 37 of its 85 failures. It also breaks 11 scenes that the executor finishes alone.</p>
+      <p class="small">Exact McNemar test, p = 0.00022. The 95% interval for the gain is 6.5 to 19.5 points.</p>
+    </div>
+    <figure>
+      <div class="rows mark">
+        <div class="row"><span class="lab">Executor alone</span><div class="bar"><i style="width:57.5%"></i></div><span class="val n">57.5%</span></div>
+        <div class="row"><span class="lab">Fixed re-issue, no brain</span><div class="bar"><i style="width:56.5%"></i></div><span class="val n">56.5%</span></div>
+        <div class="row"><span class="lab">Harness with GPT-6.1 Sol</span><div class="bar"><i style="width:57.5%"></i><i class="gain" style="width:5.5%"></i></div><span class="val n">63.0%</span></div>
+        <div class="row"><span class="lab">Harness with GPT-6 Astra</span><div class="bar"><i style="width:57.5%"></i><i class="gain" style="width:13%"></i></div><span class="val n">70.5%</span></div>
+      </div>
+      <figcaption>The same 200 scenes in four setups. The line marks the executor alone. Re-issuing the instruction on a fixed schedule, with nothing judging progress, does not help: it rescues 17 scenes and breaks 19. A brain does, and a stronger brain helps more. In the terms of the arithmetic above, no brain fixes none of the slips on balance, the weaker brain about a sixth, and the stronger one about a third.</figcaption>
+    </figure>
+
+    <div class="col after-fig">
+      <p>Both of the harness&rsquo;s jobs show up in the rescues. Of the 37, 15 also happen with fixed re-issue and no brain: another try was enough. Of the other 22, 9 follow a rewritten instruction and 12 involve a takeover: the conditions had to change first. And judging when to retry matters as much as retrying. Re-issued blind, the instruction breaks 19 scenes the executor would have finished. The harness breaks 11.</p>
+    </div>
+    <div class="col">
+      <h4>The gain is general: one set of rules, five executors</h4>
+      <p>Four of these five are VLA policies and one is a world-action model. A library of motion skills built on motion planning, a second language model, or another harness would fit the same interface. We have not tried those.</p>
+    </div>
+    <figure class="stack" style="margin-top:16px">
+      <div class="slab brain"><span class="who">Brain</span><span class="what">GPT-6 Astra</span><span class="state">swappable</span></div>
+      <div class="slab harness"><span class="who">Harness</span><span class="what">the same rules</span><span class="state">unchanged</span></div>
+      <div class="slab exec">
+        <span class="who">Executor</span><span class="what">tap one to swap</span><span class="state">swappable</span>
+        <div class="chips" id="execs" role="group" aria-label="Choose an executor">
+          <button type="button" aria-pressed="true" data-a="57.5" data-h="70.5">Xiaomi-Robotics-1</button>
+          <button type="button" aria-pressed="false" data-a="40" data-h="50">RLDX-1</button>
+          <button type="button" aria-pressed="false" data-a="36" data-h="44">WorldDreamer</button>
+          <button type="button" aria-pressed="false" data-a="26" data-h="34">GR00T N1.5</button>
+          <button type="button" aria-pressed="false" data-a="16" data-h="24">π0.5</button>
+        </div>
+      </div>
+      <div class="rows" aria-live="polite">
+        <div class="row"><span class="lab">Executor alone</span><div class="bar"><i id="b-a" style="width:57.5%"></i></div><span class="val n" id="v-a">57.5%</span></div>
+        <div class="row"><span class="lab">With the harness</span><div class="bar"><i id="b-h0" style="width:57.5%"></i><i class="gain" id="b-h1" style="width:13%"></i></div><span class="val n" id="v-h">70.5%</span></div>
+        <p class="delta"><span class="n" id="v-d">+13</span>points</p>
+      </div>
+      <figcaption>Xiaomi-Robotics-1 finished 115 of 200 scenes alone and 141 of those same 200 with the harness. The other four executors were each tested on the same set of 50 scenes. Swapping an executor changes a thin interface adapter and a small per-executor configuration. The rules stay the same.</figcaption>
+    </figure>
+    <div class="col after-fig">
+      <p>The same rules lift all five. The four tested on 50 scenes gain 8 to 10 points each; together they finish 59 of their 200 runs alone and 76 with the harness.</p>
+      <p>It also steps in rarely. In the episodes that succeed, the brain intervenes less than once per hundred control steps, whichever executor is underneath.</p>
+    </div>
+    <figure>
+      <p class="ask">Interventions per control step</p>
+      <div class="rows">
+        <div class="row"><span class="lab">Xiaomi-Robotics-1</span><div class="bar"><i class="gain" style="width:2.5%"></i></div><span class="val n">0.125%</span></div>
+        <div class="row"><span class="lab">RLDX-1</span><div class="bar"><i class="gain" style="width:11.5%"></i></div><span class="val n">0.573%</span></div>
+        <div class="row"><span class="lab">WorldDreamer</span><div class="bar"><i class="gain" style="width:1.6%"></i></div><span class="val n">0.079%</span></div>
+        <div class="row"><span class="lab">GR00T N1.5</span><div class="bar"><i class="gain" style="width:4.6%"></i></div><span class="val n">0.229%</span></div>
+        <div class="row"><span class="lab">π0.5</span><div class="bar"><i class="gain" style="width:13.1%"></i></div><span class="val n">0.654%</span></div>
+        <div class="row"><span class="lab">All five together</span><div class="bar"><i class="gain" style="width:5.5%"></i></div><span class="val n">0.277%</span></div>
+      </div>
+      <figcaption>Interventions divided by control steps, in the episodes that end in success on the same 50 scenes: 110 episodes and 72,525 steps across the five executors, about two interventions an episode. A full bar would be one intervention per second of motion.</figcaption>
+    </figure>
+    <ul class="facts">
+      <li>On the 200 scenes of the main result, failures included, the brain controls the arm directly in <span class="n">9.3%</span> of control steps. The executor does the other <span class="n">90.7%</span>.</li>
+    </ul>
+  </section>
+
+  </section>
+
+  <section class="block">
+    <div class="col">
+      <h2 id="below"><span class="pn">3</span>Below the brain: where it breaks</h2>
+      <p>The check sees nearly every failure. Counting what it breaks, it repairs about a third. This part is about the gap between the two, and about what belongs under the brain. That is where the field disagrees most.</p>
+    </div>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="breaks">It stops working after the brain steps in, not before</h3>
+      <p>The harness rarely misses a problem. Of the 48 scenes that fail both with and without it, the brain intervened in 46. All 11 scenes that the harness broke involve an intervention too. What goes wrong is what follows: the corrective grasp, the retry, or the handover back to the executor.</p>
+      <p>Whether a failure can be rescued depends less on the kind of failure than on whether the executor can do the task at all.</p>
+    </div>
+    <figure>
+      <div class="rows">
+        <div class="row"><span class="lab">Lost track of order or progress</span><div class="bar"><i class="gain" style="width:55.6%"></i></div><span class="val n">5 of 9</span></div>
+        <div class="row"><span class="lab">Can do the task, slipped this time</span><div class="bar"><i class="gain" style="width:55%"></i></div><span class="val n">22 of 40</span></div>
+        <div class="row"><span class="lab">Went for the wrong object</span><div class="bar"><i class="gain" style="width:30%"></i></div><span class="val n">6 of 20</span></div>
+        <div class="row"><span class="lab">Has never finished this task</span><div class="bar"><i class="gain" style="width:20%"></i></div><span class="val n">2 of 10</span></div>
+        <div class="row"><span class="lab">Unclear</span><div class="bar"><i class="gain" style="width:33.3%"></i></div><span class="val n">2 of 6</span></div>
+      </div>
+      <figcaption>The 85 scenes the executor fails alone, grouped by what went wrong, with how many the harness rescued. Where the executor has finished the same task in another trial, a second chance works about half the time. Where it never has, the brain can do little.</figcaption>
+    </figure>
+    <ul class="facts">
+      <li>Direct control is the weakest tool. Episodes that use it succeed <span class="n">20</span> times out of <span class="n">65</span>.</li>
+    </ul>
+    <div class="col">
+      <p>Switching the takeover off shows where the gain comes from. On 150 of the 200 scenes, with every control step left to the executor, the harness finishes 91. With takeover it finishes 104 of those 150, and the executor alone finishes 90. Between 6 and 13 of the 14 scenes gained need the takeover. The brain asks for direct control in about a third of all scenes.</p>
+      <p class="small">Paired on the same 150 scenes, without takeover against with it: 7 to 20, exact McNemar p = 0.019. In 28 runs without takeover the episode ended at the refused request and counts as a failure, so 91 is a floor.</p>
+      <p>So the check is not limited by what it sees. It is limited by the hands it has.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="hands">Skills win today, and they are a bridge</h3>
+      <p>A check is worth what the hands under it can do. Four kinds of hands are in use today, and each is good at something different.</p>
+    </div>
+    <figure class="mem">
+      <div class="memrows">
+        <div class="memrow">
+          <div><b>A trained policy</b><span>A VLA or a world-action model.</span></div>
+          <div><b>Strong on what it was trained on</b><span>Our executor finishes 80.2% of atomic tasks and 32.1% of compositions it has not seen.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Tools called from code</b><span>Perception and motion tools, no policy.</span></div>
+          <div><b>The mirror image</b><span>HexaShell without skills: 65.6% of atomic tasks, 61.0% of unseen compositions.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Skills written per task</b><span>Drafted by an agent and reviewed by a person, or evolved by the system itself.</span></div>
+          <div><b>The fastest gain there is</b><span>HexaShell goes from 59.3 to 85.6 with a page per task. EmbodiedRSI, which evolves its own, reports 77.0.</span></div>
+        </div>
+        <div class="memrow ours">
+          <div><b>The brain driving the arm</b><span>Direct control, as in our takeover.</span></div>
+          <div><b>Weak today</b><span>Episodes that use our takeover succeed 20 times out of 65.</span></div>
+        </div>
+      </div>
+      <figcaption>Success rates on RoboCasa365. Xiaomi-Robotics-1, our executor, from the benchmark&rsquo;s <a href="https://robocasa.ai/leaderboard.html">leaderboard</a>. HexaShell from its repository: its authors&rsquo; own runs, under their own protocol. <a href="https://arxiv.org/abs/2610.10498">EmbodiedRSI</a> from its abstract. The protocols differ, so read each row for its shape and not against the others.</figcaption>
+    </figure>
+    <div class="col after-fig">
+      <p>Skills win today. A skill is a page of text that tells the model how one task is done. With a page for each task, HexaShell stands first on the benchmark&rsquo;s <a href="https://robocasa.ai/leaderboard.html">leaderboard</a> as we write, at 85.6; the best trained policy is at 62.6. The route arrived after the policies and went past them. That is the short answer to the first question.</p>
+    </div>
+    <figure class="mem">
+      <div class="memrows">
+        <div class="memrow">
+          <div><b>Judging</b><span>What counts as done, including what the instruction leaves out.</span></div>
+          <div><b>Both doors</b><span>On a fridge with two doors, both have to be shut. The freezer drawer does not count.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Flow</b><span>The steps, numbered.</span></div>
+          <div><b>Where to stand, what to skip</b><span>The base goes 0.68 to 0.77 m from the front of the fridge. Sending the arm home between the doors costs 139 to 179 steps instead of 73.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Three more sections</b><span>Verified parameters. Common failures and fixes. Typical step costs.</span></div>
+          <div><b>Numbers from earlier runs</b><span>Distances, angles and widths that worked. What went wrong before, and in how many episodes. How many steps each stage takes.</span></div>
+        </div>
+      </div>
+      <figcaption>One HexaShell skill, its <a href="https://github.com/HexaFuture/HexaShell/blob/main/skills/robocasa/CloseFridge.md">page for closing a fridge</a>, retold in our words. The page is about 600 words. It was drafted by an agent from earlier runs of the same task and checked by a person.</figcaption>
+    </figure>
+    <div class="col after-fig">
+      <p>We think written skills are a bridge, not the place to stay. A page like this is experience from earlier runs of the same task, handed to the model: what the model should have learned, written again for every new task. It is quick to write, so it is as quick for the next team to write. And it holds only where it was written. HexaShell has a page for each of the 50 tasks it is tested on, the held-out ones included. The memory that Harness VLA prepares for each task is worth 29.2 points on its own executor and none on a stronger one.</p>
+      <p>Skills are still the first thing to build. Writing one shows where the model falls short, and so which data and which tests the training will need. A system that works on a fixed set of tasks is also something to show, to ship and to raise money on, and the field needs that now. It is engineering, done task by task. Our harness measures the other side: what the layer is worth with no page per task.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="route">The brain is ahead of its hands</h3>
+      <p>What will set systems apart is the hand. The skill systems show that a robot stack can be built around a general model, without one policy that does everything. That model plans, and, as our own runs show, it knows when the executor has gone wrong. What it cannot do is move. Writing code that calls tools, it lets the tools do the moving: the second kind of hand in the table above. Commanding the joints itself, it fails. <a href="https://arxiv.org/abs/2609.38537">Asked to command the joints of a simulated Wave hand directly</a>, GPT-6 Astra, the brain we use, scored 0.51% on the at-goal measure for rotating a cylinder, against 76.90% for a small policy trained for that one task. Our own takeovers, with a gripper and simpler motions, are still the weakest tool we have.</p>
+      <p>One answer is to fine-tune the general model until it writes good robot code unaided. The known risk comes from turning such models into policies: trained on robot data, <a href="https://arxiv.org/abs/2509.22195">they lose part of what they knew</a>. The remedy in that paper is to write the actions as language and train only small adapters, which suggests the loss can be contained. We still expect it to be hard.</p>
+      <p>The other answer leaves the general model to do what it already does best, which is to produce language, and spends the effort on the hand. There is no need to train an embodied AGI in one step: catching up with a general model takes resources few teams have. Building the part that turns its sentences into joint angles, gripper widths, forces and the moment of a contact does not. We expect that part to be a set of small trained policies, each for one family of motions, each replacing the skill that described the same step: once the hand can do it, nobody has to explain it. The skills, and the logs of the system that runs on them, are the training data. Later the small policies can be merged into one, whose only job is to be the hand of the model above, where a policy today has to plan, act and correct itself with one set of weights. That is our answer to the third question: skills first, then trained hands in their place, until two models remain, one that decides and one that moves. That would be the first outline of an embodied AGI. As we see it, today&rsquo;s general models are one hand short of it.</p>
+      <p>The watching layer is built for that road. It treats the hands as a black box, so they can be swapped as they improve. And its logs, every stall and every repair that failed, are the list of what to write or train next.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="system0">Where System 0 fits</h3>
+      <p>A small policy of that kind still takes an instruction. Under it sits one more layer. System 0 is the name that <a href="https://figure.ai/news/helix-02">Figure</a> and Sharpa give to the layer at the bottom of the stack: a small trained policy that runs fastest and stays closest to contact, at about 100 Hz in CraftNet and 1 kHz in Helix 02. It does not plan, and it does not read instructions. It keeps a grasp, a balance or a rotation going while the layers above decide what comes next.</p>
+      <p>Our takeover is a general model trying to do that layer&rsquo;s job. The brain works from camera images and position targets, and it looks every few seconds. The motions it loses are decided at the moment of contact, and none of that is in what it sees. We have patched two of them by hand, the stove knob and the empty grasp, and each patch covers one case.</p>
+      <p>One public result on gripper arms points the same way: <a href="https://arxiv.org/abs/2610.24485">a small policy that takes over only the gripper during contact</a>, reading touch 60 times a second, raised success across six real tasks from 42.7% to 82.7%.</p>
+      <p>So the repair belongs to a small trained model. For four motions the takeover loses, this is the one we want to try under the harness.</p>
+    </div>
+    <figure class="mem">
+      <div class="memrows">
+        <div class="memrow">
+          <div><b>Lifting</b><span>How hard to squeeze, and how to close without pushing the object away.</span></div>
+          <div><b><a href="https://arxiv.org/abs/2311.07245">A grasp policy that holds a target force</a></b><span>Trained in MuJoCo for a two-finger gripper. It reads the force at each fingertip 25 times a second and holds a target.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Carrying</b><span>Whether the grip begins to slip as the arm speeds up and slows down.</span></div>
+          <div><b><a href="https://doi.org/10.1038/s42256-025-01062-2">A slip predictor that steers the arm</a></b><span>It predicts slip from touch and reshapes the arm&rsquo;s path to avoid it. The grip force stays constant.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Turning a knob</b><span>Staying on it with enough pressure to turn it, and not so much that it jams.</span></div>
+          <div><b><a href="https://arxiv.org/abs/2611.18976">A policy that adapts from touch</a></b><span>Trained in simulation on round doorknobs with a multi-finger hand: hold by friction, turn without slipping. Tested on four real knobs unchanged.</span></div>
+        </div>
+        <div class="memrow">
+          <div><b>Opening an odd lid</b><span>Where the contact points are, how much force each one takes, and when each begins to push.</span></div>
+          <div><b><a href="https://arxiv.org/abs/2403.02338">A policy that twists lids off with two hands</a></b><span>Trained in simulation, moved to real hands unchanged, tested on bottles it had not seen. <a href="https://arxiv.org/abs/2509.17812">A second one</a> puts touch into the reward, for a firm hold and smooth finger steps.</span></div>
+        </div>
+      </div>
+      <figcaption>Our pick from published work for each motion. None of them has run under our harness yet.</figcaption>
+    </figure>
+    <div class="col after-fig">
+      <p>Three things make this layer hard.</p>
+      <p><b>What it learns from.</b> Figure trains its System 0 entirely in simulation. Contact is harder to simulate than balance: Sharpa puts its own model in the simulation loop to correct what happens after contact. And most demonstrations record where a hand went, not how hard it pressed.</p>
+      <p><b>What to ask of it.</b> Figure&rsquo;s System 0 takes one command for every motion: the target joints of the whole body. For contact there is no agreed one. One model above takes a target force, one a path to adjust, the others know a single task, and CraftNet sends down coarse actions and a latent intent.</p>
+      <p><b>How to know it failed.</b> A slip is over long before a check like ours looks again. CraftNet&rsquo;s System 0 reports upward in state vectors. Above a layer like this, a check has to listen as well as look.</p>
+      <p>As for where to start, the skills already point at it. The numbers a page has to spell out, how far to stand, how wide to close, at what angle to grasp, are decisions this layer would make for itself. The pages with the most of them, and the repairs that fail most in our logs, say which motions to train first.</p>
+      <h4>What would change our mind</h4>
+      <p>None of this has converged. There is no settled design for an embodied system yet, and the route above runs through most of the ones in use: skills, tools, small policies, System 0. Two results would change our view. If a general policy closed its gap on compositions it has not seen (our executor finishes 80.2% of atomic tasks and 32.1% of those), there would be less for a brain above it to do. If written skills carried over to tasks and executors they were not written for, there would be less reason to train them away.</p>
+    </div>
+  </section>
+
+  </section>
+
+  <section class="block">
+    <div class="col">
+      <h2 id="next"><span class="pn">4</span>What comes next</h2>
+    </div>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="between">A research group belongs in the layer between</h3>
+      <p>The work in embodied AI today sits in three places: the brain, the executor, and the layer that connects them. Skills and trained policies take people, GPUs and time to build up, and a research group cannot out-write a company at skills or out-train it at policies. So we have put our effort into the layer between, and within it into the check: detect, retry, resume. Part 2 shows that it works and that it holds from one executor to the next. It is needed whatever the hand is, a skill, a tool or a policy.</p>
+      <p>It is also worth most once the brain and the executor are nearly complete. Take 100 hours of work with nobody stepping in and no task repeated. At ten seconds a step, that is 36,000 steps. For seven runs in ten to get through, a step may go wrong and stay wrong only once in a hundred thousand. An executor alone would need 99.999% on every step. An executor at 99.9%, under a check that fixes 99 slips in 100, gets there. Ours fixes about a third today. We believe those 100 hours will come, and that a check of this kind is a part of them that cannot be left out.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="training">A real robot cannot wait for one token at a time</h3>
+      <p>The brain in our runs is a large general model behind an API, called 71 times in an average episode of 57 seconds. Our simulator stops while it thinks. A real kitchen does not: even at one second a call, the robot would wait longer than it moves.</p>
+      <p>In <a href="https://arxiv.org/abs/2211.17192">speculative decoding</a> a small model drafts the next tokens and the large one checks them in a single pass, so the output stays the large model&rsquo;s own. It is the harness&rsquo;s own bargain, one level down: a fast model does the work, a slow one checks it, and only what fails is redone. A recent drafter, <a href="https://arxiv.org/abs/2609.36173">DSpine</a>, reports up to four times the speed of plain decoding, and we think this design is near its limit. Carried over to a robot policy, <a href="https://arxiv.org/abs/2507.22424">an early attempt reported 1.42 times</a>.</p>
+      <p>That is not enough for a robot outside a simulator. Diffusion language models write a whole block of tokens at once. As a drafter, <a href="https://arxiv.org/abs/2602.06036">one already reports more than six times the speed</a> with the output unchanged. We have worked on one family of these models, CDLM, and part of our team still does. We think they can match an autoregressive model at something like a hundred times its speed. On the language side we have trained and measured drafters ourselves. We think the same methods carry over to an embodied brain, and we have begun to try.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="col">
+      <h3 id="limits">First, one place where it works</h3>
+      <p>Nothing here has been on a real robot. It runs in simulation only, the simulator waits while the brain thinks, and the tasks are short: an average episode lasts 57 seconds, a long way from a 55-step cup. The first thing to do on a real robot is to put the harness above a real executor, and let a takeover call the robot&rsquo;s existing motion skills instead of driving the arm directly.</p>
+      <p>The goal we see for now is one fixed setting in which the whole system succeeds often enough to earn its keep. That means a high success rate in a single environment and a single setup, before anything general. It is close: the robot in the ice-cream shop already works full shifts. Value earned there pays for the rest, and each step on that road brings embodied AGI nearer.</p>
+      <blockquote class="aside">
+        <p class="t">The finest horse cannot cover ten paces in one leap. A nag in harness for ten days goes far, because it does not give up.</p>
+        <p class="small">Xunzi, third century BC</p>
+      </blockquote>
+    </div>
+  </section>
+
+  </section>
+
+  <footer class="end">
+    <p><a href="https://arxiv.org/abs/2611.30550">Paper</a> · <a href="https://github.com/polyadic-research/roboharness0">Code</a> · <a href="https://odessey159.github.io/roboharness-zero/">Project page</a></p>
+    <p><strong>Authors</strong> · Yihao Shen, Yuxuan Chen, Xuantong Liu, Jun Gao, Weijian Luo, and Tianyang Hu</p>
+  </footer>
+
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Times below are measured in the edited clips. The original U13-02 journals retain the full run.
+  const alone = $('video-a'), harness = $('video-h'), scrub = $('scrub'), play = $('play');
+  const videos = [alone, harness];
+  const detection = [2.5, 14.5], direct = [14.5, 15.2];
+  const shrimpLifted = 3.512, shrimpDropped = 7.452, failedAt = 9.467, trayAcquired = 26.3;
+  const lines = [
+    [0, $('say').textContent],
+    [2.5, 'On the right, the pepper and lemon give away the wrong tray beneath the gripper.'],
+    [6.5, 'The shrimp tray is still on the counter. It has to go into the freezer first.'],
+    [10.5, 'The harness redirects the open gripper toward the shrimp tray.'],
+    [14.5, 'The gripper moves away from the vegetable tray toward the shrimp tray.'],
+    [16.2, 'The harness hands control back to the executor to grasp the shrimp tray.'],
+    [trayAcquired, 'The executor lifts the shrimp tray. On the left, Xiaomi lifted only the shrimp and dropped it.']
+  ];
+  let ready = false, wantsPlay = !reduce, onScreen = false, frame = 0, restart = 0;
+  function stamp(seconds) {
+    const whole = Math.floor(seconds);
+    return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+  }
+  function textAt(id, value) {
+    const el = $(id);
+    if (el.textContent !== value) el.textContent = value;
+  }
+  function paint(t) {
+    const end = harness.duration;
+    scrub.value = 100 * t / end;
+    scrub.setAttribute('aria-valuetext', stamp(t) + ' of ' + stamp(end));
+    $('ph-a').style.left = 100 * Math.min(t, alone.duration) / end + '%';
+    $('ph-h').style.left = 100 * t / end + '%';
+    textAt('vd-a', t >= failedAt ? 'Fails at step 2,400' : t >= shrimpDropped ? 'Shrimp dropped' : t >= shrimpLifted ? 'Shrimp lifted without tray' : 'Running');
+    $('vd-a').dataset.state = t >= failedAt ? 'bad' : '';
+    textAt('vd-h', t >= trayAcquired ? 'Correct tray held' : 'Running');
+    $('scr-h').dataset.who = t >= direct[0] && t < direct[1] ? 'take' :
+                             t >= detection[0] && t < detection[1] ? 'reword' : '';
+    const line = lines.filter(entry => entry[0] <= t).pop();
+    textAt('say', line[1]);
+  }
+  function seek(t) {
+    for (const video of videos) video.currentTime = Math.min(t, video.duration);
+    paint(t);
+  }
+  function tick() {
+    const t = harness.currentTime;
+    const target = Math.min(t, alone.duration);
+    if (!alone.seeking && Math.abs(alone.currentTime - target) > 0.25) alone.currentTime = target;
+    paint(t);
+    frame = requestAnimationFrame(tick);
+  }
+  function playbackBlocked(err) {
+    if (err.name === 'AbortError') return;
+    wantsPlay = false;
+    update();
+  }
+  function update() {
+    cancelAnimationFrame(frame);
+    clearTimeout(restart);
+    textAt('play', wantsPlay ? 'Pause' : 'Play');
+    if (!ready || !wantsPlay || !onScreen || document.hidden) {
+      for (const video of videos) video.pause();
+      return;
+    }
+    if (harness.ended) {
+      restart = setTimeout(() => { seek(0); update(); }, 4500);
+      return;
+    }
+    for (const video of videos) {
+      if (harness.currentTime < video.duration) video.play().catch(playbackBlocked);
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  function initialize() {
+    if (ready || videos.some(video => !Number.isFinite(video.duration))) return;
+    ready = true;
+    play.disabled = scrub.disabled = false;
+    seek(reduce ? detection[0] : 0);
+    update();
+  }
+  function failedMedia() {
+    ready = wantsPlay = false;
+    update();
+    play.disabled = scrub.disabled = true;
+    textAt('say', 'The recordings could not be loaded. Reopen this page in a browser that supports H.264 video.');
+  }
+  play.disabled = scrub.disabled = true;
+  for (const video of videos) {
+    video.addEventListener('loadedmetadata', initialize);
+    video.addEventListener('error', failedMedia);
+  }
+  harness.addEventListener('ended', () => { paint(harness.duration); update(); });
+  scrub.addEventListener('input', () => {
+    const t = harness.duration * Number(scrub.value) / 100;
+    wantsPlay = false;
+    update();
+    seek(t);
+  });
+  play.addEventListener('click', () => {
+    if (!wantsPlay && harness.currentTime >= harness.duration - 0.001) seek(0);
+    wantsPlay = !wantsPlay;
+    update();
+  });
+  document.addEventListener('visibilitychange', update);
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(entries => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      update();
+    }).observe($('duel'));
+  } else {
+    onScreen = true;
+  }
+  initialize();
+
+  /* part 2: a task of N steps, n of them hard; an easy step works with probability EASY, a hard one with HARD; a share q of the slips is fixed */
+  var N=55, EASY=0.99, HARD=0.3;
+  var hard=Array.prototype.slice.call(document.querySelectorAll('#hard button'));
+  var fix=Array.prototype.slice.call(document.querySelectorAll('#fix button'));
+  function chosen(group){ for(var i=0;i<group.length;i++){ if(group[i].getAttribute('aria-pressed')==='true') return group[i]; } return group[0]; }
+  function finish(n,q){ return Math.pow(EASY+(1-EASY)*q,N-n)*Math.pow(HARD+(1-HARD)*q,n)*100; }
+  function recalc(){
+    var n=parseInt(chosen(hard).getAttribute('data-n'),10), fb=chosen(fix), q=parseFloat(fb.getAttribute('data-q'));
+    var alone=finish(n,0), watched=finish(n,q);
+    $('c-alone').textContent=Math.round(alone)+'%';
+    $('c-watch').textContent=Math.round(watched)+'%';
+    $('c-lab').textContent=fb.getAttribute('data-say');
+    $('c-bar').style.width=alone.toFixed(1)+'%';
+    $('c-bar2').style.width=alone.toFixed(1)+'%';
+    $('c-gain').style.width=(watched-alone).toFixed(1)+'%';
+  }
+  function press(group,btn){ group.forEach(function(b){ b.setAttribute('aria-pressed',b===btn?'true':'false'); }); recalc(); }
+  hard.forEach(function(b){ b.addEventListener('click',function(){ press(hard,b); }); });
+  fix.forEach(function(b){ b.addEventListener('click',function(){ press(fix,b); }); });
+
+  var chips=Array.prototype.slice.call(document.querySelectorAll('#execs button'));
+  function pick(btn){
+    chips.forEach(function(b){ b.setAttribute('aria-pressed',b===btn?'true':'false'); });
+    var a=parseFloat(btn.getAttribute('data-a')), h=parseFloat(btn.getAttribute('data-h'));
+    $('b-a').style.width=a+'%'; $('b-h0').style.width=a+'%'; $('b-h1').style.width=(h-a)+'%';
+    $('v-a').textContent=a+'%'; $('v-h').textContent=h+'%';
+    $('v-d').textContent='+'+Math.round(h-a);
+  }
+  chips.forEach(function(b){ b.addEventListener('click',function(){ pick(b); }); });
+
+})();
+</script>
+</body>
+</html>
